@@ -2,7 +2,6 @@
 import path from 'path';
 import express from 'express';
 import { fileURLToPath } from 'url';
-import bodyParser from 'body-parser';
 import router from './router.js';
 import conf from './config.js';
 
@@ -13,9 +12,9 @@ var app = express();
 
 ///////////////////
 
-app.use(bodyParser.json());
+app.use(express.json());
 
-app.use(bodyParser.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true }));
 
 app.use(express.static(path.join(__dirname, 'public')));
 

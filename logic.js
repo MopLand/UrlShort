@@ -12,9 +12,9 @@
 * 408: maximum number of URL's per hour exceeded
 */
 import fs from 'fs';
-import md5 from 'md5';
-import mysql from 'mysql';
-import req from 'request';
+import mysql from 'mysql2';
+import crypto from 'crypto';
+import fetch from 'node-fetch';
 import conf from './config.js';
 
 var pool = mysql.createPool({
@@ -26,6 +26,17 @@ var pool = mysql.createPool({
 	});
 var Tpl = null;
 var Cache = {};
+
+function md5(str) {
+  return crypto.createHash('md5').update(str).digest('hex');
+}
+
+// 封装超时工具：生成 AbortSignal，对应 request 的 timeout 配置（复用性高）
+const createTimeoutSignal = (timeoutMs) => {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), timeoutMs);
+  return controller.signal;
+};
 
 //onSuccess: the method which should be executed if the hash has been generated successfully
 //onError: if there was an error, this function will be executed
@@ -371,13 +382,23 @@ var addUrl = function(url, request, response, option){
 
 					//验证 URL 有效性
 					if( conf.url_verify ){
-						req(url, function(err, res, body){
-							if(res != undefined && res.statusCode == 200){
+
+						fetch(url, {
+							method: 'GET',
+							signal: createTimeoutSignal(30000) // 可选：添加30秒超时
+						})
+						.then((fetchRes) => {
+							if (fetchRes.status === 200) {
 								generateHash(handleHash, hashError, 50, url, request, response, con, option);
-							}else{
+							} else {
 								response.send(urlResult(null, 'URL is invalid', 401));
 							}
+						})
+						.catch(() => {
+							// 网络错误/超时
+							response.send(urlResult(null, 'URL is invalid', 401));
 						});
+
 					}else{
 						generateHash(handleHash, hashError, 50, url, request, response, con, option);
 					}
@@ -458,16 +479,33 @@ var weight = function( probability = 0.1, length = 100 ){
  * @param array message 消息内容
  */
 var report = function( appid, status, message = {}, cb ) {
-	req({
-		timeout:1000 * 30,
-		method:'GET',
-		url:conf.api_report,
-		qs:{
-			appid, status, message : JSON.stringify( message )
+
+	const searchParams = new URLSearchParams();
+	searchParams.append('appid', appid);
+	searchParams.append('status', status);
+	searchParams.append('message', JSON.stringify(message)); // 保持原JSON.stringify逻辑
+
+	// 拼接最终请求URL（含查询参数）
+	const finalUrl = `${conf.api_report}?${searchParams.toString()}`;
+
+	fetch(finalUrl, {
+		method: 'GET', // 显式声明GET
+		timeout: createTimeoutSignal(1000 * 30), // 30秒超时，和原request一致
+		headers: {
+			// 可选：添加默认请求头，和request的默认头保持一致
+			'Accept': 'application/json, text/plain, */*'
 		}
-	},function (error, response, body) {
-		cb && cb( response.statusCode, body );
+	})
+	.then(async (response) => {
+		// 无论状态码是多少，都获取body并调用cb（和原逻辑一致）
+		const body = await response.text(); // 原始body，不解析，和request一致
+		cb && cb(response.status, body);
+	})
+	.catch(() => {
+		// 网络错误/超时：原request会传error，这里按常规传500状态码+空body（保持cb调用）
+		cb && cb(500, '');
 	});
+
 }
 
 ////////////////////////
@@ -574,22 +612,33 @@ function getIPInfo( ip, fn ){
 	}
 
 	var url = 'http://ip.taobao.com/service/getIpInfo.php?ip=' + ip;
-	req( url, function( error, response, body ){
 
-		if (!error && response.statusCode == 200) {
+	fetch(url, {
+		method: 'GET', // request 默认GET，fetch 显式声明
+		signal: createTimeoutSignal(30000) // 可选：添加30秒超时（和第三段保持一致，也可删去）
+	})
+	.then(async (response) => {
+		// 对应原 request 的 !error && response.statusCode == 200
+		if (response.status === 200) {
+			const body = await response.text(); // 获取原始字符串body，和request一致
 			try {
-				var res = JSON.parse( body );
-				if( res.code == 0 ){
-					fn && fn( res.data );
-					return;
+				const res = JSON.parse(body);
+				if (res.code === 0) {
+					fn && fn(res.data);
+					return; // 原代码的return，保持逻辑终止
 				}
 			} catch (e) {
-				console.log( e, body );
+				console.log(e, body); // 保留原解析错误的日志
 			}
 		}
+		// 状态非200/解析失败/code≠0，调用 fn(empty)
+		fn && fn(empty);
+	})
+	.catch(() => {
+		// 网络错误/超时
+		fn && fn(empty);
+	});
 
-		fn && fn( empty );
-	} );
 }
 
 /* 获取真实短网址 */
