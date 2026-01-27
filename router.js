@@ -1,4 +1,5 @@
 
+import fs from 'fs';
 import path from 'path';
 //import sharp from 'sharp';
 import fetch from 'node-fetch';
@@ -25,7 +26,24 @@ var route = function(app, base){
 		let revid = execSync('git rev-parse --short HEAD').toString().trim();
 		let years = (new Date).getFullYear();
 
-		logic.getTpl( res, 'index.html', {'revid': revid, 'years': years} );
+		let log_o = 0;
+		let log_e = 0;
+
+		try {
+			log_o = fs.statSync('./logs/url_short_out.log').size;
+			log_o = logic.formatBytes(log_o);
+		} catch (err) {
+			console.log(err);
+		}
+
+		try {
+			log_e = fs.statSync('./logs/url_short_err.log').size;
+			log_e = logic.formatBytes(log_e);
+		} catch (err) {
+			console.log(err);
+		}
+
+		logic.getTpl( res, 'index.html', {'revid': revid, 'years': years, 'log_o': log_o, 'log_e': log_e} );
 
 	});
 	

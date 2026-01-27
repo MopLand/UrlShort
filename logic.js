@@ -691,6 +691,20 @@ function genTag(request, response){
 	}
 }
 
+/**
+ * Format bytes into a human-readable format.
+ * @param {number} bytes - The number of bytes to format.
+ * @param {number} [decimals=2] - The number of decimal places to round to.
+ * @returns {string} - A human-readable format of the bytes, e.g. '1024 B', '1.23 KB', '5.67 MB', etc.
+ */
+function formatBytes(bytes, decimals = 2) {
+  if (!bytes || bytes <= 0) return '0 B';
+  const k = 1024;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log2(bytes) / 10);
+  return (bytes / Math.pow(k, i)).toFixed(decimals) + ' ' + units[Math.min(i, units.length - 1)];
+}
+
 ////////////////////////
 
 /**
@@ -820,5 +834,6 @@ export default {
 	getTpl,
 	getTxt,
 	genTag,
-	setUrl
+	setUrl,
+	formatBytes
 };
