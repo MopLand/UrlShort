@@ -11,6 +11,10 @@ var route = function(app, base){
 	//视图目录
 	logic.setTpl( path.join(base, 'tpl/') );
 
+	//日志文件
+	var file_o = './logs/url_short_out.log';
+	var file_e = './logs/url_short_err.log';
+
 	/**
 	 * 首页入口
 	 */
@@ -30,14 +34,14 @@ var route = function(app, base){
 		let log_e = 0;
 
 		try {
-			log_o = fs.statSync('./logs/url_short_out.log').size;
+			log_o = fs.statSync(file_o).size;
 			log_o = logic.formatBytes(log_o);
 		} catch (err) {
 			console.log(err);
 		}
 
 		try {
-			log_e = fs.statSync('./logs/url_short_err.log').size;
+			log_e = fs.statSync(file_e).size;
 			log_e = logic.formatBytes(log_e);
 		} catch (err) {
 			console.log(err);
@@ -128,6 +132,20 @@ var route = function(app, base){
 	app.get('/statis', function(request, response){
 		var url = request.query['url'];
 		logic.statIs(url, request, response);
+	});
+	
+	/**
+	 * 清空日志
+	 */
+	app.get('/clean', function(request, response){
+
+		// 同步清空错误日志
+		fs.writeFileSync(file_e, '');
+
+		// 同步清空输出日志：写入空字符串覆盖原有内容
+		fs.writeFileSync(file_o, '');
+
+		response.send( { 'result' : 'Ok' } );
 	});
 	
 	/**
