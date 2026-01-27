@@ -270,7 +270,7 @@ footer a:hover {
   border-bottom: 1px dotted #0098F5;
 }
 
-footer span{ color:#999; margin:0 5px; }
+footer span{ color:#999; margin:0 5px; font-size: 0.8em; }
 
 .btn-social {
   display: inline-block;
