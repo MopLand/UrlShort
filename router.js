@@ -1,7 +1,7 @@
 
 import fs from 'fs';
 import path from 'path';
-//import sharp from 'sharp';
+import sharp from 'sharp';
 import fetch from 'node-fetch';
 import qrcode from 'qr-image';
 import { execSync } from 'child_process';
@@ -184,58 +184,89 @@ var route = function(app, base){
 		//const fetch = require('node-fetch');		
 
 		try {
-		  const { bg, icon, x = 0, y = 0, scale = 1 } = req.query;
-		  
-		  if (!bg || !icon) {
-			return res.status(400).send('Missing required parameters: bg or icon');
-		  }
-		  
-		  const positionX = parseInt(x, 10);
-		  const positionY = parseInt(y, 10);
-		  const scaleFactor = parseFloat(scale);
-		  
-		  // 从 URL 获取背景图
-		  const bgResponse = await fetch(bg);
-		  if (!bgResponse.ok) {
-			throw new Error(`Failed to fetch background: ${bgResponse.statusText}`);
-		  }
-		  const backgroundBuffer = await bgResponse.arrayBuffer();
-		  
-		  // 从 URL 获取图标
-		  const iconResponse = await fetch(icon);
-		  if (!iconResponse.ok) {
-			throw new Error(`Failed to fetch icon: ${iconResponse.statusText}`);
-		  }
-		  const iconBuffer = await iconResponse.arrayBuffer();
-		  
-		  // 处理背景图
-		  const background = sharp(backgroundBuffer);
-		  const bgMetadata = await background.metadata();
-		  
-		  // 处理图标并缩放
-		  const iconImage = sharp(iconBuffer)
-			.resize({
-			  width: Math.round((bgMetadata.width || 800) * scaleFactor),
-			  height: Math.round((bgMetadata.height || 600) * scaleFactor),
-			  fit: 'contain'
-			});
-		  
-		  // 合成图像
-		  const compositeImage = await background
-			.composite([{
-			  input: await iconImage.toBuffer(),
-			  left: positionX,
-			  top: positionY
-			}])
-			.toBuffer();
-		  
-		  res.set('Content-Type', 'image/png');
-		  res.send(compositeImage);
-		  
+			const start = Date.now();
+			const { bg, icon, x = 0, y = 0, scale = 1 } = req.query;
+
+			if (!bg || !icon) {
+				return res.status(400).send('Missing required parameters: bg or icon');
+			}
+
+			const scaleFactor = parseFloat(scale);
+			if (!Number.isFinite(scaleFactor)) {
+				return res.status(400).send('invalid scale');
+			}
+
+			// 加超时，防止 fetch 长时间 hang
+			const fetchOpts = { signal: AbortSignal.timeout(8000) };
+
+			const bgResponse = await fetch(bg, fetchOpts);
+			if (!bgResponse.ok) {
+				throw new Error(`Failed to fetch background: ${bgResponse.statusText}`);
+			}
+			const backgroundBuffer = await bgResponse.arrayBuffer();
+
+			const iconResponse = await fetch(icon, fetchOpts);
+			if (!iconResponse.ok) {
+				throw new Error(`Failed to fetch icon: ${iconResponse.statusText}`);
+			}
+			const iconBuffer = await iconResponse.arrayBuffer();
+
+			const background = sharp(backgroundBuffer);
+			const bgMetadata = await background.metadata();
+			const bgW = bgMetadata.width || 800;
+			const bgH = bgMetadata.height || 600;
+
+			const iconW = Math.round(bgW * scaleFactor);
+			const iconH = Math.round(bgH * scaleFactor);
+
+			let positionX;
+			if (x === 'center') {
+				positionX = Math.round((bgW - iconW) / 2);
+			} else {
+				positionX = parseInt(x, 10);
+				if (!Number.isFinite(positionX)) positionX = 0;
+			}
+
+			let positionY;
+			if (y === 'center') {
+				positionY = Math.round((bgH - iconH) / 2);
+			} else {
+				positionY = parseInt(y, 10);
+				if (!Number.isFinite(positionY)) positionY = 0;
+			}
+
+			const iconImage = sharp(iconBuffer)
+				.resize({
+				width: iconW,
+				height: iconH,
+				fit: 'contain',
+				background: { r: 0, g: 0, b: 0, alpha: 0 }
+				});
+
+			const compositeImage = await background
+				.composite([{
+				input: await iconImage.toBuffer(),
+				left: positionX,
+				top: positionY
+				}])
+				.toBuffer();
+
+			const costMs = Date.now() - start;
+			res.set('Content-Type', 'image/png');
+			res.set('X-Generate-Time', `${costMs}ms`);
+			res.send(compositeImage);
+
 		} catch (error) {
-		  console.error('Error generating poster:', error.message);
-		  res.status(500).send(`Error generating poster: ${error.message}`);
+			const costMs = Date.now() - start;
+			console.error('Error generating poster:', error.message);
+			res.set('X-Generate-Time', `${costMs}ms`);
+			if (error.name === 'TimeoutError') {
+				res.status(504).send('fetch timeout');
+			} else {
+				res.status(500).send(`Error generating poster: ${error.message}`);
+			}
 		}
+
 	});
 	
 	/**
