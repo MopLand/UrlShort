@@ -178,25 +178,27 @@ var route = function(app, base){
 	 * @param integer x 水平位置
 	 * @param integer y 垂直位置
 	 * @param integer scale 缩放
+	 * @param integer quality 质量
 	 */
 	app.get('/poster', async function(req, res) {
 
-		//const fetch = require('node-fetch');		
-
 		try {
 			const start = Date.now();
-			const { bg, icon, x = 0, y = 0, scale = 1 } = req.query;
+			const { bg, icon, x = 0, y = 0, scale = 1, quality = 90 } = req.query;
 
 			if (!bg || !icon) {
 				return res.status(400).send('Missing required parameters: bg or icon');
 			}
 
 			const scaleFactor = parseFloat(scale);
+			const qualityVal = parseInt(quality, 10);
 			if (!Number.isFinite(scaleFactor)) {
 				return res.status(400).send('invalid scale');
 			}
+			if (!Number.isFinite(qualityVal) || qualityVal < 1 || qualityVal > 100) {
+				return res.status(400).send('quality must be 1~100');
+			}
 
-			// 加超时，防止 fetch 长时间 hang
 			const fetchOpts = { signal: AbortSignal.timeout(8000) };
 
 			const bgResponse = await fetch(bg, fetchOpts);
@@ -249,6 +251,7 @@ var route = function(app, base){
 				left: positionX,
 				top: positionY
 				}])
+				.png({ quality: qualityVal })
 				.toBuffer();
 
 			const costMs = Date.now() - start;
@@ -266,6 +269,7 @@ var route = function(app, base){
 				res.status(500).send(`Error generating poster: ${error.message}`);
 			}
 		}
+
 
 	});
 	
